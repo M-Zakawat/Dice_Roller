@@ -1,48 +1,298 @@
 package com.example.diceroller;
 
 import android.app.Activity;
-import android.os.Bundle;
-import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
-import android.view.Gravity;
-import android.view.View;
-import android.widget.*;
-import android.os.Vibrator;
-import android.os.VibratorManager;
-import android.os.Build;
 import android.content.Context;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.media.ToneGenerator;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.Vibrator;
+import android.os.VibratorManager;
+import android.view.Gravity;
+import android.view.View;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 import java.util.Random;
-import java.util.ArrayList;
 
 public class MainActivity extends Activity {
-    Random random = new Random(); int count=1; int[] values={1}; LinearLayout diceRow, historyRow; TextView totalText,countText,historyText;
-    int navy=Color.rgb(10,15,30), blue=Color.rgb(77,130,255), white=Color.WHITE; boolean soundOn=true, vibrationOn=true; ArrayList<String> history=new ArrayList<>();
-    @Override public void onCreate(Bundle b){super.onCreate(b); buildUI(); render();}
-    void buildUI(){
-        ScrollView scroll=new ScrollView(this); scroll.setFillViewport(true);
-        LinearLayout base=new LinearLayout(this); base.setOrientation(LinearLayout.VERTICAL); base.setGravity(Gravity.CENTER_HORIZONTAL); base.setPadding(22,28,22,28);
-        GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TL_BR,new int[]{Color.rgb(15,24,48),Color.rgb(8,11,23)}); base.setBackground(bg); scroll.addView(base);
-        TextView brand=new TextView(this);brand.setText("✦  LUCKY LAB");brand.setTextColor(Color.rgb(140,175,255));brand.setTextSize(13);brand.setLetterSpacing(0.15f);brand.setGravity(Gravity.CENTER);base.addView(brand);
-        TextView title=new TextView(this);title.setText("Dice Roller");title.setTextSize(32);title.setTextColor(white);title.setTypeface(null,1);title.setGravity(Gravity.CENTER);title.setPadding(0,8,0,0);base.addView(title);
-        TextView sub=new TextView(this);sub.setText("Roll it. Feel the luck.");sub.setTextColor(Color.rgb(165,177,200));sub.setTextSize(15);sub.setGravity(Gravity.CENTER);sub.setPadding(0,4,0,26);base.addView(sub);
-        diceRow=new LinearLayout(this);diceRow.setGravity(Gravity.CENTER);diceRow.setOrientation(LinearLayout.HORIZONTAL);base.addView(diceRow);
-        totalText=new TextView(this);totalText.setTextColor(white);totalText.setTextSize(28);totalText.setTypeface(null,1);totalText.setGravity(Gravity.CENTER);totalText.setPadding(0,25,0,3);base.addView(totalText);
-        countText=new TextView(this);countText.setTextColor(Color.rgb(165,177,200));countText.setTextSize(14);countText.setGravity(Gravity.CENTER);countText.setPadding(0,3,0,15);base.addView(countText);
-        TextView choose=new TextView(this);choose.setText("NUMBER OF DICE");choose.setTextColor(Color.rgb(140,175,255));choose.setTextSize(12);choose.setTypeface(null,1);choose.setGravity(Gravity.CENTER);choose.setPadding(0,15,0,8);base.addView(choose);
-        LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER);Button minus=button("−"),plus=button("+");minus.setTextSize(24);plus.setTextSize(24);controls.addView(minus);TextView countLabel=new TextView(this);countLabel.setText("  "+count+"  ");countLabel.setTextColor(white);countLabel.setTextSize(20);countLabel.setGravity(Gravity.CENTER);controls.addView(countLabel);controls.addView(plus);base.addView(controls);
-        minus.setOnClickListener(v->{if(count>1){count--;values=new int[count];countLabel.setText("  "+count+"  ");render();}});plus.setOnClickListener(v->{if(count<6){count++;values=new int[count];countLabel.setText("  "+count+"  ");render();}});
-        Button roll=button("⚄   ROLL DICE");roll.setTextSize(18);roll.setTypeface(null,1);roll.setPadding(18,16,18,16);LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.setMargins(0,24,0,14);base.addView(roll,rp);roll.setOnClickListener(v->rollDice());
-        LinearLayout toggles=new LinearLayout(this);toggles.setGravity(Gravity.CENTER);Switch snd=new Switch(this);snd.setText("Sound");snd.setTextColor(white);snd.setChecked(soundOn);Switch vib=new Switch(this);vib.setText("Vibration");vib.setTextColor(white);vib.setChecked(vibrationOn);toggles.addView(snd);toggles.addView(vib);base.addView(toggles);snd.setOnCheckedChangeListener((b,c)->soundOn=c);vib.setOnCheckedChangeListener((b,c)->vibrationOn=c);
-        TextView histHead=new TextView(this);histHead.setText("RECENT ROLLS");histHead.setTextColor(Color.rgb(140,175,255));histHead.setTypeface(null,1);histHead.setTextSize(12);histHead.setPadding(0,28,0,10);base.addView(histHead);historyText=new TextView(this);historyText.setTextColor(Color.rgb(180,190,210));historyText.setTextSize(14);historyText.setGravity(Gravity.CENTER);historyText.setPadding(0,0,0,8);base.addView(historyText);
-        TextView footer=new TextView(this);footer.setText("Good luck ✨");footer.setTextColor(Color.rgb(100,120,160));footer.setGravity(Gravity.CENTER);footer.setPadding(0,15,0,0);base.addView(footer);setContentView(scroll);
+
+    static final long ROLL_MS = 4000L;
+    static final long TICK_MS = 90L;
+
+    Random random = new Random();
+    Handler handler = new Handler(Looper.getMainLooper());
+    int count = 1;
+    int[] values = {1};
+    boolean rolling = false;
+    long rollEndAt = 0;
+
+    LinearLayout diceRow;
+    TextView totalText, countLabel, statusText;
+    Button rollButton;
+
+    @Override
+    public void onCreate(Bundle b) {
+        super.onCreate(b);
+        buildUI();
+        renderAll();
     }
-    Button button(String s){Button b=new Button(this);b.setText(s);b.setTextColor(white);b.setAllCaps(false);GradientDrawable d=new GradientDrawable();d.setColor(blue);d.setCornerRadius(28);b.setBackground(d);b.setBackgroundTintList(null);return b;}
-    void rollDice(){for(int j=0;j<diceRow.getChildCount();j++){View v=diceRow.getChildAt(j);v.animate().rotation(720).scaleX(.7f).scaleY(.7f).setDuration(260).withEndAction(()->{v.animate().rotation(0).scaleX(1).scaleY(1).setDuration(180);}).start();}diceRow.postDelayed(()->{for(int i=0;i<count;i++)values[i]=random.nextInt(6)+1;render();sound();vibrate();},220);}
-    void sound(){if(soundOn){try{ToneGenerator t=new ToneGenerator(AudioManager.STREAM_MUSIC,65);t.startTone(ToneGenerator.TONE_PROP_BEEP,120);}catch(Exception ignored){}}}
-    void vibrate(){if(vibrationOn){try{if(Build.VERSION.SDK_INT>=31){VibratorManager vm=(VibratorManager)getSystemService(Context.VIBRATOR_MANAGER_SERVICE);vm.getDefaultVibrator().vibrate(90);}else{Vibrator v=(Vibrator)getSystemService(VIBRATOR_SERVICE);if(v!=null)v.vibrate(90);}}catch(Exception ignored){}}}
-    void render(){diceRow.removeAllViews();int sum=0;for(int n:values){sum+=n;TextView die=new TextView(this);die.setText(face(n));die.setTextSize(count>3?42:54);die.setGravity(Gravity.CENTER);die.setTextColor(navy);GradientDrawable tile=new GradientDrawable();tile.setColor(Color.rgb(245,247,255));tile.setCornerRadius(22);tile.setStroke(2,Color.rgb(190,205,255));die.setBackground(tile);die.setElevation(8);die.setPadding(4,4,4,4);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,140,1);lp.setMargins(4,5,4,5);diceRow.addView(die,lp);}totalText.setText("TOTAL  "+sum);countText.setText(count+" "+(count==1?"die":"dice")+" selected");if(sum>0){String line="Total "+sum+"  •  "+join(values);if(!history.isEmpty()&&!history.get(0).equals(line))history.add(0,line);else if(history.isEmpty())history.add(line);while(history.size()>5)history.remove(history.size()-1);}StringBuilder historyDisplay=new StringBuilder();for(String item:history){if(historyDisplay.length()>0)historyDisplay.append("\n");historyDisplay.append(item);}historyText.setText(history.isEmpty()?"Roll the dice to begin":historyDisplay.toString());}
-    String join(int[] a){StringBuilder s=new StringBuilder();for(int i=0;i<a.length;i++){if(i>0)s.append("  ");s.append(a[i]);}return s.toString();}
-    String face(int n){String[] f={"","⚀","⚁","⚂","⚃","⚄","⚅"};return f[n];}
+
+    void buildUI() {
+        LinearLayout base = new LinearLayout(this);
+        base.setOrientation(LinearLayout.VERTICAL);
+        base.setGravity(Gravity.CENTER_HORIZONTAL);
+        base.setPadding(24, dp(30), 24, dp(26));
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.rgb(21, 128, 61), Color.rgb(11, 84, 41), Color.rgb(5, 48, 23)});
+        base.setBackground(bg);
+        setContentView(base);
+
+        TextView title = new TextView(this);
+        title.setText("DICE ROLLER");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(30);
+        title.setTypeface(null, Typeface.BOLD);
+        title.setLetterSpacing(0.08f);
+        title.setGravity(Gravity.CENTER);
+        base.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("Press ROLL and wait for your luck");
+        sub.setTextColor(Color.rgb(190, 232, 200));
+        sub.setTextSize(14);
+        sub.setGravity(Gravity.CENTER);
+        sub.setPadding(0, dp(4), 0, 0);
+        base.addView(sub);
+
+        LinearLayout middle = new LinearLayout(this);
+        middle.setOrientation(LinearLayout.VERTICAL);
+        middle.setGravity(Gravity.CENTER);
+        base.addView(middle, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        diceRow = new LinearLayout(this);
+        diceRow.setGravity(Gravity.CENTER);
+        diceRow.setOrientation(LinearLayout.HORIZONTAL);
+        middle.addView(diceRow, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        totalText = new TextView(this);
+        totalText.setTextColor(Color.WHITE);
+        totalText.setTextSize(26);
+        totalText.setTypeface(null, Typeface.BOLD);
+        totalText.setGravity(Gravity.CENTER);
+        totalText.setPadding(0, dp(24), 0, dp(4));
+        middle.addView(totalText, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        statusText = new TextView(this);
+        statusText.setTextColor(Color.rgb(190, 232, 200));
+        statusText.setTextSize(14);
+        statusText.setGravity(Gravity.CENTER);
+        middle.addView(statusText, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        TextView choose = new TextView(this);
+        choose.setText("NUMBER OF DICE");
+        choose.setTextColor(Color.rgb(190, 232, 200));
+        choose.setTextSize(12);
+        choose.setTypeface(null, Typeface.BOLD);
+        choose.setLetterSpacing(0.12f);
+        choose.setGravity(Gravity.CENTER);
+        base.addView(choose);
+
+        LinearLayout controls = new LinearLayout(this);
+        controls.setGravity(Gravity.CENTER);
+        Button minus = roundButton("−");
+        Button plus = roundButton("+");
+        minus.setTextSize(22);
+        plus.setTextSize(22);
+        controls.addView(minus);
+        countLabel = new TextView(this);
+        countLabel.setTextColor(Color.WHITE);
+        countLabel.setTextSize(20);
+        countLabel.setTypeface(null, Typeface.BOLD);
+        countLabel.setGravity(Gravity.CENTER);
+        controls.addView(countLabel, new LinearLayout.LayoutParams(dp(70), LinearLayout.LayoutParams.WRAP_CONTENT));
+        controls.addView(plus);
+        base.addView(controls, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        rollButton = new Button(this);
+        rollButton.setText("ROLL  DICE");
+        rollButton.setAllCaps(false);
+        rollButton.setTextSize(20);
+        rollButton.setTypeface(null, Typeface.BOLD);
+        rollButton.setTextColor(Color.rgb(7, 48, 24));
+        GradientDrawable rb = new GradientDrawable();
+        rb.setColor(Color.rgb(255, 199, 44));
+        rb.setCornerRadius(dp(30));
+        rollButton.setBackground(rb);
+        rollButton.setBackgroundTintList(null);
+        rollButton.setPadding(dp(18), dp(14), dp(18), dp(14));
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rp.setMargins(dp(6), dp(18), dp(6), dp(6));
+        base.addView(rollButton, rp);
+        rollButton.setOnClickListener(v -> startRoll());
+
+        minus.setOnClickListener(v -> {
+            if (!rolling && count > 1) {
+                count--;
+                refill();
+            }
+        });
+        plus.setOnClickListener(v -> {
+            if (!rolling && count < 6) {
+                count++;
+                refill();
+            }
+        });
+    }
+
+    Button roundButton(String s) {
+        Button b = new Button(this);
+        b.setText(s);
+        b.setTextColor(Color.WHITE);
+        b.setAllCaps(false);
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(Color.rgb(9, 62, 31));
+        d.setCornerRadius(dp(26));
+        b.setBackground(d);
+        b.setBackgroundTintList(null);
+        b.setPadding(dp(14), dp(6), dp(14), dp(6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(8), 0, dp(8), 0);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    void refill() {
+        values = new int[count];
+        for (int i = 0; i < count; i++) values[i] = random.nextInt(6) + 1;
+        renderAll();
+    }
+
+    void renderAll() {
+        renderDice();
+        countLabel.setText(String.valueOf(count));
+        int sum = 0;
+        for (int n : values) sum += n;
+        totalText.setText("TOTAL  " + sum);
+        statusText.setText(rolling ? "Rolling..."
+                : count + (count == 1 ? " die selected" : " dice selected"));
+    }
+
+    void renderDice() {
+        diceRow.removeAllViews();
+        for (int n : values) {
+            TextView die = new TextView(this);
+            die.setText(face(n));
+            die.setTextSize(count > 3 ? 44 : 56);
+            die.setGravity(Gravity.CENTER);
+            die.setTextColor(Color.rgb(7, 48, 24));
+            GradientDrawable tile = new GradientDrawable();
+            tile.setColor(Color.rgb(247, 250, 248));
+            tile.setCornerRadius(dp(20));
+            tile.setStroke(dp(2), Color.rgb(8, 70, 36));
+            die.setBackground(tile);
+            die.setElevation(dp(6));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(140), 1f);
+            lp.setMargins(dp(5), dp(5), dp(5), dp(5));
+            diceRow.addView(die, lp);
+        }
+    }
+
+    void startRoll() {
+        if (rolling) return;
+        rolling = true;
+        rollEndAt = System.currentTimeMillis() + ROLL_MS;
+        rollButton.setEnabled(false);
+        rollButton.setText("ROLLING...");
+        rollButton.setAlpha(0.7f);
+        statusText.setText("Rolling...");
+        tick();
+    }
+
+    void tick() {
+        for (int i = 0; i < count; i++) values[i] = random.nextInt(6) + 1;
+        renderDice();
+        for (int j = 0; j < diceRow.getChildCount(); j++) {
+            View v = diceRow.getChildAt(j);
+            v.setRotation(random.nextInt(24) - 12);
+        }
+        if (System.currentTimeMillis() < rollEndAt) {
+            handler.postDelayed(this::tick, TICK_MS);
+        } else {
+            finishRoll();
+        }
+    }
+
+    void finishRoll() {
+        for (int i = 0; i < count; i++) values[i] = random.nextInt(6) + 1;
+        renderDice();
+        for (int j = 0; j < diceRow.getChildCount(); j++) {
+            View v = diceRow.getChildAt(j);
+            v.setRotation(0);
+            v.setScaleX(0.4f);
+            v.setScaleY(0.4f);
+            v.animate().scaleX(1f).scaleY(1f).setDuration(260)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+        }
+        int sum = 0;
+        for (int n : values) sum += n;
+        totalText.setText("TOTAL  " + sum);
+        statusText.setText("Your number: " + (count == 1 ? String.valueOf(sum) : join(values)));
+        rolling = false;
+        rollButton.setEnabled(true);
+        rollButton.setText("ROLL  DICE");
+        rollButton.setAlpha(1f);
+        beep();
+        vibrate();
+    }
+
+    String join(int[] a) {
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i < a.length; i++) {
+            if (i > 0) s.append("  ");
+            s.append(a[i]);
+        }
+        return s.toString();
+    }
+
+    String face(int n) {
+        String[] f = {"", "⚀", "⚁", "⚂", "⚃", "⚄", "⚅"};
+        return f[n];
+    }
+
+    void beep() {
+        try {
+            ToneGenerator t = new ToneGenerator(AudioManager.STREAM_MUSIC, 70);
+            t.startTone(ToneGenerator.TONE_PROP_BEEP, 150);
+        } catch (Exception ignored) { }
+    }
+
+    void vibrate() {
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                vm.getDefaultVibrator().vibrate(200);
+            } else {
+                Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+                if (v != null) v.vibrate(200);
+            }
+        } catch (Exception ignored) { }
+    }
+
+    int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
 }
